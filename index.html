@@ -241,24 +241,46 @@ $('lista').addEventListener('click', e => {
   }
 });
 
-// Armazenamento local (navegador). Troque por um banco (ex.: Supabase) para compartilhar entre pessoas.
-const KEY = 'inventario-logico:apps';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
-const store = () => localStorage.setItem(KEY, JSON.stringify(rows.map(({ id, nome, licencas, criado, atualizado }) => ({ id, nome, licencas, criado, atualizado }))));
+// ===== CONFIGURAÇÃO DO SUPABASE (cole aqui os dados do seu projeto) =====
+const SUPABASE_URL = 'https://fjxjybgsxmzlcyxkxtmx.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_4xg6r4_taY50i0uY97rr1w_qQbhB1fj';
+// =========================================================================
+const API = SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/apps';
+const H = { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' };
+
+async function carregar() {
+  const r = await fetch(API + '?select=*', { headers: H, cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  rows = (await r.json()).map(v => ({ id: v.id, nome: String(v.nome ?? ''), licencas: Number(v.licencas) || 0, criado: v.criado, atualizado: v.atualizado }));
+  if (!loaded) { loaded = true; $('novo').disabled = false; }
+  render();
+}
+
 db = {
   doc: path => {
     const id = path.split('/')[1];
     return {
-      set: async v => { const i = rows.findIndex(r => r.id === id); const x = { id, ...v }; if (i >= 0) rows[i] = x; else rows.push(x); store(); render(); },
-      delete: async () => { rows = rows.filter(r => r.id !== id); store(); render(); }
+      set: async v => {
+        const r = await fetch(API, { method: 'POST', headers: { ...H, Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ id, ...v }) });
+        if (!r.ok) throw new Error(r.status);
+        await carregar();
+      },
+      delete: async () => {
+        const r = await fetch(API + '?id=eq.' + encodeURIComponent(id), { method: 'DELETE', headers: H });
+        if (!r.ok) throw new Error(r.status);
+        await carregar();
+      }
     };
   }
 };
-rows = load();
-loaded = true;
-$('novo').disabled = false;
-render();
-addEventListener('storage', e => { if (e.key === KEY) { rows = load(); render(); } });
+
+async function atualizar() {
+  try { await carregar(); }
+  catch (e) { if (!loaded) $('status').innerHTML = '<b>Não foi possível carregar</b>Confira a URL e a chave do Supabase no index.html.'; }
+}
+atualizar();
+setInterval(() => { if (!document.hidden) atualizar(); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
 }
 </script>
 </body>
